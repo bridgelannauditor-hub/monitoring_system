@@ -12,48 +12,45 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
     $role = $_POST['role'];
     
-    // Student fields
-    $student_id_number = $_POST['student_id_number'] ?? null;
-    $course = $_POST['course'] ?? null;
-    $year_level = $_POST['year_level'] ?? null;
+    // Student-specific fields (will be NULL for staff)
+    $student_id_number = !empty($_POST['student_id_number']) ? $_POST['student_id_number'] : null;
+    $course = !empty($_POST['course']) ? $_POST['course'] : null;
+    $year_level = !empty($_POST['year_level']) ? $_POST['year_level'] : null;
     
-    // Staff fields
-    $office_id = $_POST['office_id'] ?? null;
+    // Staff-specific field (which office they belong to)
+    $office_id = !empty($_POST['office_id']) ? $_POST['office_id'] : null;
     
     $db->beginTransaction();
     
     try {
-        // Insert into users table (matching your actual table structure)
-        $user_query = "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active, created_at) 
-                       VALUES (:first_name, :last_name, :email, :password, :role, false, NOW()) RETURNING user_id";
+        // Insert into users table (all fields go here)
+        $user_query = "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active, created_at, student_id_number, course, year_level) 
+                       VALUES (:first_name, :last_name, :email, :password, :role, false, NOW(), :student_id_number, :course, :year_level) 
+                       RETURNING user_id";
+        
         $user_stmt = $db->prepare($user_query);
         $user_stmt->execute([
             ':first_name' => $first_name,
             ':last_name' => $last_name,
             ':email' => $email,
             ':password' => $password,
-            ':role' => $role
+            ':role' => $role,
+            ':student_id_number' => $student_id_number,
+            ':course' => $course,
+            ':year_level' => $year_level
         ]);
+        
         $user_id = $user_stmt->fetchColumn();
         
-        // Insert into respective table based on role
-        if ($role == 'student') {
-            // Insert into students table (assuming it exists with user_id reference)
-            $student_query = "INSERT INTO students (user_id, student_id_number, course, year_level) 
-                              VALUES (:user_id, :student_id_number, :course, :year_level)";
-            $student_stmt = $db->prepare($student_query);
-            $student_stmt->execute([
-                ':user_id' => $user_id,
-                ':student_id_number' => $student_id_number,
-                ':course' => $course,
-                ':year_level' => $year_level
-            ]);
-        } elseif ($role == 'staff') {
-            // Insert into staff table (assuming it exists with user_id and office_id reference)
-            $staff_query = "INSERT INTO staff (user_id, office_id) 
-                            VALUES (:user_id, :office_id)";
-            $staff_stmt = $db->prepare($staff_query);
-            $staff_stmt->execute([
+        // If role is staff, insert into staff_office_assignment table (assuming you have this junction table)
+        if ($role == 'staff' && $office_id) {
+            // You may need to create a staff_office table if it doesn't exist
+            // For now, we'll just update the users table with office_id if you add that column
+            // Or insert into a separate staff_offices table
+            $staff_office_query = "INSERT INTO staff_office_assignments (user_id, office_id, assigned_at) 
+                                   VALUES (:user_id, :office_id, NOW())";
+            $staff_office_stmt = $db->prepare($staff_office_query);
+            $staff_office_stmt->execute([
                 ':user_id' => $user_id,
                 ':office_id' => $office_id
             ]);
@@ -103,6 +100,11 @@ try {
             transform: translateY(-2px);
             box-shadow: 0 5px 15px rgba(0,0,0,0.2);
         }
+        .required-field::after {
+            content: "*";
+            color: red;
+            margin-left: 5px;
+        }
     </style>
 </head>
 <body class="bg-light">
@@ -127,32 +129,32 @@ try {
                             </div>
                         <?php endif; ?>
                         
-                        <form method="POST">
+                        <form method="POST" id="registrationForm">
                             <div class="row">
                                 <div class="col-md-6 mb-3">
-                                    <label class="form-label"><i class="fas fa-user me-2"></i>First Name</label>
+                                    <label class="form-label required-field"><i class="fas fa-user me-2"></i>First Name</label>
                                     <input type="text" name="first_name" class="form-control" required>
                                 </div>
                                 <div class="col-md-6 mb-3">
-                                    <label class="form-label"><i class="fas fa-user me-2"></i>Last Name</label>
+                                    <label class="form-label required-field"><i class="fas fa-user me-2"></i>Last Name</label>
                                     <input type="text" name="last_name" class="form-control" required>
                                 </div>
                             </div>
                             
                             <div class="mb-3">
-                                <label class="form-label"><i class="fas fa-envelope me-2"></i>Email</label>
+                                <label class="form-label required-field"><i class="fas fa-envelope me-2"></i>Email</label>
                                 <input type="email" name="email" class="form-control" required>
                                 <small class="text-muted">We'll never share your email with anyone else.</small>
                             </div>
                             
                             <div class="mb-3">
-                                <label class="form-label"><i class="fas fa-lock me-2"></i>Password</label>
+                                <label class="form-label required-field"><i class="fas fa-lock me-2"></i>Password</label>
                                 <input type="password" name="password" class="form-control" required>
                                 <small class="text-muted">Password must be at least 6 characters long.</small>
                             </div>
                             
                             <div class="mb-3">
-                                <label class="form-label"><i class="fas fa-user-tag me-2"></i>Role</label>
+                                <label class="form-label required-field"><i class="fas fa-user-tag me-2"></i>Role</label>
                                 <select name="role" class="form-control" id="role" required>
                                     <option value="">Select Role</option>
                                     <option value="student">Student</option>
@@ -169,13 +171,13 @@ try {
                                     <div class="card-body">
                                         <div class="mb-3">
                                             <label class="form-label"><i class="fas fa-id-card me-2"></i>Student ID Number</label>
-                                            <input type="number" name="student_id_number" class="form-control" placeholder="e.g., 20210001">
+                                            <input type="number" name="student_id_number" class="form-control" id="student_id_number" placeholder="e.g., 20210001">
                                             <small class="text-muted">Numeric value only (max 10 digits)</small>
                                         </div>
                                         
                                         <div class="mb-3">
                                             <label class="form-label"><i class="fas fa-book me-2"></i>Course</label>
-                                            <select name="course" class="form-control">
+                                            <select name="course" class="form-control" id="course">
                                                 <option value="">Select Course</option>
                                                 <option value="BSIT">Bachelor of Science in Information Technology</option>
                                                 <option value="BSCS">Bachelor of Science in Computer Science</option>
@@ -191,7 +193,7 @@ try {
                                         
                                         <div class="mb-3">
                                             <label class="form-label"><i class="fas fa-layer-group me-2"></i>Year Level</label>
-                                            <select name="year_level" class="form-control">
+                                            <select name="year_level" class="form-control" id="year_level">
                                                 <option value="">Select Year Level</option>
                                                 <option value="1st Year">1st Year</option>
                                                 <option value="2nd Year">2nd Year</option>
@@ -212,7 +214,7 @@ try {
                                     <div class="card-body">
                                         <div class="mb-3">
                                             <label class="form-label"><i class="fas fa-building me-2"></i>Office Assignment</label>
-                                            <select name="office_id" class="form-control">
+                                            <select name="office_id" class="form-control" id="office_id">
                                                 <option value="">Select Office</option>
                                                 <?php foreach ($offices as $office): ?>
                                                     <option value="<?php echo $office['office_id']; ?>">
@@ -246,31 +248,45 @@ try {
         document.getElementById('role').addEventListener('change', function() {
             const studentFields = document.getElementById('student-fields');
             const staffFields = document.getElementById('staff-fields');
+            const studentInputs = document.querySelectorAll('#student-fields input, #student-fields select');
+            const staffInputs = document.querySelectorAll('#staff-fields input, #staff-fields select');
             
             // Hide both sections first
             studentFields.style.display = 'none';
             staffFields.style.display = 'none';
             
+            // Reset required attributes
+            studentInputs.forEach(field => {
+                field.required = false;
+                if (field.tagName === 'SELECT') {
+                    field.disabled = true;
+                }
+            });
+            staffInputs.forEach(field => {
+                field.required = false;
+                if (field.tagName === 'SELECT') {
+                    field.disabled = true;
+                }
+            });
+            
             // Show the appropriate section based on selected role
             if (this.value === 'student') {
                 studentFields.style.display = 'block';
-                // Make student fields required
-                document.querySelectorAll('#student-fields input, #student-fields select').forEach(field => {
-                    field.required = true;
-                });
-                // Remove required from staff fields
-                document.querySelectorAll('#staff-fields input, #staff-fields select').forEach(field => {
-                    field.required = false;
+                studentInputs.forEach(field => {
+                    if (field.id !== 'student_id_number' || field.value !== '') {
+                        field.required = false; // Make student fields optional
+                    }
+                    if (field.tagName === 'SELECT') {
+                        field.disabled = false;
+                    }
                 });
             } else if (this.value === 'staff') {
                 staffFields.style.display = 'block';
-                // Make staff fields required
-                document.querySelectorAll('#staff-fields input, #staff-fields select').forEach(field => {
-                    field.required = true;
-                });
-                // Remove required from student fields
-                document.querySelectorAll('#student-fields input, #student-fields select').forEach(field => {
-                    field.required = false;
+                staffInputs.forEach(field => {
+                    field.required = true; // Make office selection required for staff
+                    if (field.tagName === 'SELECT') {
+                        field.disabled = false;
+                    }
                 });
             }
         });
